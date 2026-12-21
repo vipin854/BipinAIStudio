@@ -635,7 +635,7 @@ class MainActivity : Activity() {
     }
 
     private fun ghPutFile(user: String, repo: String, path: String, content: String, token: String) {
-        val url = "[https://api.github.com/repos/$user/$repo/contents/$path](https://api.github.com/repos/$user/$repo/contents/$path)"
+        val url = "https://api.github.com/repos/$user/$repo/contents/$path"
         var sha: String? = null
         try { sha = JSONObject(ghRequest(url, token, "GET", null)).optString("sha", null) } catch (_: Exception) {}
         val json = JSONObject().put("message", "Update $path").put("content", Base64.encodeToString(content.toByteArray(), Base64.NO_WRAP))
