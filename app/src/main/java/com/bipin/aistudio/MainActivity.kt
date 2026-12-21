@@ -216,7 +216,13 @@ class MainActivity : Activity() {
             val hasKeys = !prefs.getString("gemini", "").isNullOrEmpty() && !prefs.getString("gh_token", "").isNullOrEmpty()
             val sysState = if (hasKeys) "● ONLINE" else "● SET KEYS [k]"
             val appLabel = if (activeApp.isEmpty()) "(none)" else activeApp
-            sysInfoView.text = "SYS: $sysState\nAI :$shortModel\nAPP: $appLabel\nFIX: ∞ AUTO • NATIVE" } }      private fun handleCommand(raw: String) { val c = raw.lowercase().trim() log("\n◈ bipin@studio:~$ $c")
+            sysInfoView.text = "SYS: $sysState\nAI :$shortModel\nAPP: $appLabel\nFIX: ∞ AUTO • NATIVE"
+        }
+    }
+
+    private fun handleCommand(raw: String) {
+        val c = raw.lowercase().trim()
+        log("\n◈ bipin@studio:~$ $c")
         when (c) {
             "1" -> {
                 if (activeApp.isEmpty()) {
@@ -581,7 +587,7 @@ class MainActivity : Activity() {
     }
 
     private fun ghPutFile(user: String, repo: String, path: String, content: String, token: String) {
-        val url = "[https://api.github.com/repos/$user/$repo/contents/$path](https://api.github.com/repos/$user/$repo/contents/$path)"
+        val url = "https://api.github.com/repos/$user/$repo/contents/$path"
         var sha: String? = null
         try { sha = JSONObject(ghRequest(url, token, "GET", null)).optString("sha", null) } catch (_: Exception) {}
         val json = JSONObject().put("message", "Update $path").put("content", Base64.encodeToString(content.toByteArray(), Base64.NO_WRAP))
