@@ -1,5 +1,6 @@
 package com.bipin.aistudio
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ContentValues
@@ -17,6 +18,7 @@ import android.provider.Settings
 import android.util.Base64
 import android.view.Gravity
 import android.view.View
+import android.view.animation.LinearInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.*
 import org.json.JSONArray
@@ -26,6 +28,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.zip.ZipInputStream
 import kotlin.concurrent.thread
+import kotlin.math.cos
+import kotlin.math.sin
 
 class MainActivity : Activity() {
     private lateinit var prefs: SharedPreferences
@@ -36,8 +40,9 @@ class MainActivity : Activity() {
     private lateinit var consoleText: TextView
     private lateinit var consoleScroll: ScrollView
     private lateinit var cmdInput: EditText
-    private lateinit var avatarView: PixelAvatarView
+    private lateinit var logoView: CyberLogoView
 
+    private val logBuffer = ArrayList<String>(130)
     private var activeApp = ""
     private var lastErrorLog = ""
     private var lastBuiltApk: File? = null
@@ -59,33 +64,34 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(14), dp(12), dp(10))
         }
 
-        // Top Terminal Dashboard Card
+        // Top Flagship Dashboard Card
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setPadding(dp(12), dp(12), dp(12), dp(10))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#050505"))
-                setStroke(dp(1), Color.parseColor("#00C8D7"))
-                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor("#06070A"))
+                setStroke(dp(1), Color.parseColor("#00D8E8"))
+                cornerRadius = dp(12).toFloat()
             }
         }
 
-        // Header Row: Pixel Avatar + System Info
+        // Header Row: Animated Cyber-AI Core Emblem + System Info
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        avatarView = PixelAvatarView(this, prefs.getInt("avatar_theme", 0)).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(86), dp(86))
+        logoView = CyberLogoView(this, prefs.getInt("avatar_theme", 0)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(90), dp(90))
             setOnClickListener {
                 val next = (prefs.getInt("avatar_theme", 0) + 1) % 3
                 prefs.edit().putInt("avatar_theme", next).apply()
                 setTheme(next)
-                log("[AVATAR] Theme switched (#${next + 1})")
+                val themeName = when (next) { 1 -> "MATRIX EMERALD"; 2 -> "CRIMSON GOLD"; else -> "CYBER CYAN" }
+                log("[LOGO] Theme switched -> $themeName")
             }
         }
-        header.addView(avatarView)
+        header.addView(logoView)
 
         val infoCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -93,9 +99,9 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         infoCol.addView(TextView(this).apply {
-            text = "◈ BIPIN AI STUDIO\n  NEXT-LEVEL v7.5 PRO"
+            text = "◈ BIPIN AI STUDIO\n  FLAGSHIP v8.0 PRO"
             setTextColor(Color.parseColor("#D8A6FF"))
-            textSize = 12.5f
+            textSize = 13f
             typeface = Typeface.MONOSPACE
             setTypeface(typeface, Typeface.BOLD)
         })
@@ -111,9 +117,9 @@ class MainActivity : Activity() {
 
         // Divider
         card.addView(View(this).apply {
-            setBackgroundColor(Color.parseColor("#1E3A40"))
+            setBackgroundColor(Color.parseColor("#18363E"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
-                topMargin = dp(8)
+                topMargin = dp(10)
                 bottomMargin = dp(6)
             }
         })
@@ -125,12 +131,13 @@ class MainActivity : Activity() {
         card.addView(makeMenuRow("[f]", "Auto-Fix APK ", "AI Repair Build", "#FF4D8D") { handleCommand("f") })
         card.addView(makeMenuRow("[u]", "Undo Backup  ", "Restore Snapshot", "#FF4D8D") { handleCommand("u") })
         card.addView(makeMenuRow("[r]", "Rebuild Only ", "Fast Cloud Rebuild", "#FF4D8D") { handleCommand("r") })
-        card.addView(makeMenuRow("[k]", "Key/Model/Avt", "API • Pro • Avatar", "#FF4D8D") { handleCommand("k") })
+        card.addView(makeMenuRow("[k]", "Key/Model/Avt", "Gemini • GitHub API", "#FF4D8D") { handleCommand("k") })
+        card.addView(makeMenuRow("[c]", "Clean Cache  ", "Zero-Bloat Storage", "#FFD740") { handleCommand("c") })
         card.addView(makeMenuRow("[i]", "Install APK  ", "1-Tap Direct Install", "#00E676") { handleCommand("i") })
 
         root.addView(card)
 
-        // Live Terminal Output Console
+        // Zero-Lag Live Terminal Output Console
         consoleScroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -139,7 +146,6 @@ class MainActivity : Activity() {
             ).apply { topMargin = dp(8) }
         }
         consoleText = TextView(this).apply {
-            text = "◈ BIPIN AI STUDIO v7.5 PRO Ready.\nTap any menu option above ya neeche command type karo (1/2/3/f/u/r/k/i)."
             setTextColor(Color.parseColor("#00FF9C"))
             textSize = 11.5f
             typeface = Typeface.MONOSPACE
@@ -154,9 +160,9 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(6), dp(8), dp(6))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0B0B0B"))
-                setStroke(dp(1), Color.parseColor("#1D353B"))
-                cornerRadius = dp(6).toFloat()
+                setColor(Color.parseColor("#0A0C10"))
+                setStroke(dp(1), Color.parseColor("#1D3C45"))
+                cornerRadius = dp(8).toFloat()
             }
         }
         promptBar.addView(TextView(this).apply {
@@ -167,7 +173,7 @@ class MainActivity : Activity() {
             setTypeface(typeface, Typeface.BOLD)
         })
         cmdInput = EditText(this).apply {
-            hint = "1, 2, 3, f, u, r, k, i..."
+            hint = "1, 2, 3, f, u, r, k, c, i..."
             setHintTextColor(Color.parseColor("#444444"))
             setTextColor(Color.WHITE)
             textSize = 12.5f
@@ -192,7 +198,7 @@ class MainActivity : Activity() {
             setTypeface(typeface, Typeface.BOLD)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#00E5FF"))
-                cornerRadius = dp(5).toFloat()
+                cornerRadius = dp(6).toFloat()
             }
             setPadding(dp(10), dp(4), dp(10), dp(4))
             minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
@@ -206,7 +212,21 @@ class MainActivity : Activity() {
         root.addView(promptBar)
 
         setContentView(root)
+        log("◈ BIPIN AI STUDIO v8.0 PRO Ready (Zero-Lag + Cloud Engine).")
+        log("Tap logo to change neon theme | Tap [k] to connect Gemini & GitHub.")
         updateHeaderInfo()
+    }
+
+    private fun calcStorageText(): String {
+        var bytes = 0L
+        fun addDir(dir: File) {
+            dir.listFiles()?.forEach { f ->
+                if (f.isDirectory) addDir(f) else bytes += f.length()
+            }
+        }
+        addDir(projRoot)
+        addDir(apkDir)
+        return if (bytes >= 1024 * 1024) String.format("%.1f MB", bytes / (1024f * 1024f)) else "${bytes / 1024} KB"
     }
 
     private fun updateHeaderInfo() {
@@ -216,13 +236,13 @@ class MainActivity : Activity() {
             val hasKeys = !prefs.getString("gemini", "").isNullOrEmpty() && !prefs.getString("gh_token", "").isNullOrEmpty()
             val sysState = if (hasKeys) "● ONLINE" else "● SET KEYS [k]"
             val appLabel = if (activeApp.isEmpty()) "(none)" else activeApp
-            sysInfoView.text = "SYS: $sysState\nAI :$shortModel\nAPP: $appLabel\nFIX: ∞ AUTO • NATIVE"
+            sysInfoView.text = "SYS: $sysState\nAI : $shortModel | MEM: ${calcStorageText()}\nAPP: $appLabel\nFIX: ∞ AUTO • CLOUD"
         }
     }
 
     private fun handleCommand(raw: String) {
         val c = raw.lowercase().trim()
-        log("\n◈ bipin@studio:~$ $c")
+        log("◈ bipin@studio:~$ $c")
         when (c) {
             "1" -> {
                 if (activeApp.isEmpty()) {
@@ -245,10 +265,26 @@ class MainActivity : Activity() {
                 else runPipeline(activeApp, "", "REBUILD")
             }
             "k" -> showKeysDialog()
+            "c" -> cleanCache()
             "i" -> installLastApk()
-            "clear" -> runOnUiThread { consoleText.text = "◈ Console cleared." }
-            else -> log("[INFO] Valid commands: 1, 2, 3, f, u, r, k, i, clear")
+            "clear" -> runOnUiThread { logBuffer.clear(); consoleText.text = "◈ Console cleared." }
+            else -> log("[INFO] Commands: 1, 2, 3, f, u, r, k, c, i, clear")
         }
+    }
+
+    private fun cleanCache() {
+        var freed = 0L
+        apkDir.listFiles()?.forEach { f ->
+            freed += f.length()
+            f.delete()
+        }
+        cacheDir.listFiles()?.forEach { f ->
+            freed += f.length()
+            f.deleteRecursively()
+        }
+        lastBuiltApk = null
+        updateHeaderInfo()
+        log("[CLEAN] ✓ Cache cleared (${freed / 1024} KB freed). Storage now: ${calcStorageText()}")
     }
 
     private fun showNewAppDialog() {
@@ -329,7 +365,7 @@ class MainActivity : Activity() {
             return
         }
         cur.writeText(bak.readText())
-        log("[UNDO] ✓ $activeApp purane snapshot par restore ho gaya! Ab [r] dabakar rebuild kar sakte ho.")
+        log("[UNDO] ✓ $activeApp purane snapshot par restore ho gaya! Ab [r] dabakar rebuild karo.")
     }
 
     private fun showKeysDialog() {
@@ -338,7 +374,13 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setBackgroundColor(Color.parseColor("#0E0E0E"))
         }
-        val gKey = makeDialogInput("Gemini API Key").apply { setText(prefs.getString("gemini", "")) }
+        box.addView(TextView(this).apply {
+            text = "Gemini Key: aistudio.google.com/apikey\nGitHub Token (repo + workflow): github.com/settings/tokens"
+            setTextColor(Color.parseColor("#00E5FF"))
+            textSize = 11f
+            setPadding(0, 0, 0, dp(8))
+        })
+        val gKey = makeDialogInput("Gemini API Key (AIza...)").apply { setText(prefs.getString("gemini", "")) }
         val ghTok = makeDialogInput("GitHub Token (ghp_...)").apply { setText(prefs.getString("gh_token", "")) }
         val ghUser = makeDialogInput("GitHub Username").apply { setText(prefs.getString("gh_user", "vipin854")) }
         val modelSpinner = Spinner(this).apply {
@@ -353,7 +395,7 @@ class MainActivity : Activity() {
         box.addView(modelSpinner)
 
         AlertDialog.Builder(this)
-            .setTitle("[k] Keys & AI Model")
+            .setTitle("[k] Connect Google AI & GitHub")
             .setView(box)
             .setPositiveButton("SAVE") { _, _ ->
                 prefs.edit()
@@ -363,7 +405,7 @@ class MainActivity : Activity() {
                     .putString("ai_model", modelSpinner.selectedItem.toString())
                     .apply()
                 updateHeaderInfo()
-                log("[SYSTEM] ✓ Keys & Model saved!")
+                log("[SYSTEM] ✓ Google AI & GitHub connected! Status: ONLINE")
             }
             .setNegativeButton("CANCEL", null)
             .show()
@@ -458,6 +500,8 @@ class MainActivity : Activity() {
                 val conn = URL(arts.getJSONObject(0).getString("archive_download_url")).openConnection() as HttpURLConnection
                 conn.setRequestProperty("Authorization", "token $ghToken")
                 conn.setRequestProperty("User-Agent", "BipinAIStudio")
+                conn.connectTimeout = 20000
+                conn.readTimeout = 45000
                 val zis = ZipInputStream(conn.inputStream)
                 var apkBytes: ByteArray? = null
                 while (true) {
@@ -467,9 +511,12 @@ class MainActivity : Activity() {
                 zis.close()
 
                 if (apkBytes != null) {
+                    // Auto-clean purani temp APKs so phone storage stays ultra-light
+                    apkDir.listFiles()?.forEach { it.delete() }
                     saveFileToDownloads("$appName.apk", apkBytes)
                     val localApk = File(apkDir, "$appName.apk").apply { writeBytes(apkBytes) }
                     lastBuiltApk = localApk
+                    updateHeaderInfo()
                     log("[DONE] ✓ $appName.apk READY (${localApk.length() / 1024} KB)!\nSaved to Downloads/$appName.apk — Direct Installer khul raha hai...")
                     runOnUiThread { installLastApk() }
                 }
@@ -478,6 +525,7 @@ class MainActivity : Activity() {
                 log("[ERROR] ${e.message}")
             } finally {
                 isBusy = false
+                updateHeaderInfo()
             }
         }
     }
@@ -587,7 +635,7 @@ class MainActivity : Activity() {
     }
 
     private fun ghPutFile(user: String, repo: String, path: String, content: String, token: String) {
-        val url = "https://api.github.com/repos/$user/$repo/contents/$path"
+        val url = "[https://api.github.com/repos/$user/$repo/contents/$path](https://api.github.com/repos/$user/$repo/contents/$path)"
         var sha: String? = null
         try { sha = JSONObject(ghRequest(url, token, "GET", null)).optString("sha", null) } catch (_: Exception) {}
         val json = JSONObject().put("message", "Update $path").put("content", Base64.encodeToString(content.toByteArray(), Base64.NO_WRAP))
@@ -598,6 +646,8 @@ class MainActivity : Activity() {
     private fun ghRequest(url: String, token: String, method: String, body: String?): String {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.requestMethod = method
+        conn.connectTimeout = 20000
+        conn.readTimeout = 30000
         conn.setRequestProperty("Authorization", "token $token")
         conn.setRequestProperty("Accept", "application/vnd.github+json")
         conn.setRequestProperty("User-Agent", "BipinAIStudio")
@@ -654,7 +704,11 @@ class MainActivity : Activity() {
     }
 
     private fun log(msg: String) = runOnUiThread {
-        consoleText.append("\n$msg")
+        for (line in msg.split("\n")) {
+            logBuffer.add(line)
+            if (logBuffer.size > 120) logBuffer.removeAt(0)
+        }
+        consoleText.text = logBuffer.joinToString("\n")
         consoleScroll.post { consoleScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
@@ -662,35 +716,114 @@ class MainActivity : Activity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 }
 
-class PixelAvatarView(context: Context, private var themeIdx: Int) : View(context) {
-    private val paint = Paint()
-    fun setTheme(idx: Int) { themeIdx = idx; invalidate() }
+class CyberLogoView(context: Context, private var themeIdx: Int) : View(context) {
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shieldFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val shieldStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f }
+    private val outerArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4.5f; strokeCap = Paint.Cap.ROUND }
+    private val innerArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3.5f; strokeCap = Paint.Cap.ROUND }
+    private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val centerDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+
+    private val hexPath = Path()
+    private val starPath = Path()
+    private val outerRect = RectF()
+    private val innerRect = RectF()
+
+    private var angle = 0f
+    private var cx = 0f
+    private var cy = 0f
+    private var radius = 0f
+
+    private val animator = ValueAnimator.ofFloat(0f, 360f).apply {
+        duration = 8000L
+        repeatCount = ValueAnimator.INFINITE
+        interpolator = LinearInterpolator()
+        addUpdateListener {
+            angle = it.animatedValue as Float
+            invalidate()
+        }
+    }
+
+    fun setTheme(idx: Int) {
+        themeIdx = idx
+        rebuildGeometryAndShaders()
+        invalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!animator.isStarted) animator.start()
+    }
+
+    override fun onDetachedFromWindow() {
+        animator.cancel()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        rebuildGeometryAndShaders()
+    }
+
+    private fun rebuildGeometryAndShaders() {
+        if (width <= 0 || height <= 0) return
+        cx = width / 2f
+        cy = height / 2f
+        radius = minOf(width, height) / 2f - 4f
+
+        val c1 = when (themeIdx) { 1 -> Color.parseColor("#00E676"); 2 -> Color.parseColor("#FF2E63"); else -> Color.parseColor("#00F0FF") }
+        val c2 = when (themeIdx) { 1 -> Color.parseColor("#00B0FF"); 2 -> Color.parseColor("#FFD740"); else -> Color.parseColor("#A855F7") }
+        val glow = when (themeIdx) { 1 -> Color.parseColor("#5500E676"); 2 -> Color.parseColor("#55FF2E63"); else -> Color.parseColor("#5500E5FF") }
+
+        glowPaint.shader = RadialGradient(cx, cy, radius, intArrayOf(glow, Color.TRANSPARENT), floatArrayOf(0.2f, 1f), Shader.TileMode.CLAMP)
+        shieldFillPaint.shader = LinearGradient(cx - radius, cy - radius, cx + radius, cy + radius, Color.parseColor("#181C26"), Color.parseColor("#07080C"), Shader.TileMode.CLAMP)
+        shieldStrokePaint.shader = LinearGradient(cx - radius, cy - radius, cx + radius, cy + radius, c1, c2, Shader.TileMode.CLAMP)
+        outerArcPaint.color = c1
+        innerArcPaint.color = c2
+        corePaint.shader = LinearGradient(cx - radius * 0.4f, cy - radius * 0.4f, cx + radius * 0.4f, cy + radius * 0.4f, c1, c2, Shader.TileMode.CLAMP)
+
+        hexPath.reset()
+        val hexR = radius * 0.80f
+        for (i in 0..5) {
+            val rad = Math.toRadians((60 * i - 30).toDouble())
+            val x = cx + (hexR * cos(rad)).toFloat()
+            val y = cy + (hexR * sin(rad)).toFloat()
+            if (i == 0) hexPath.moveTo(x, y) else hexPath.lineTo(x, y)
+        }
+        hexPath.close()
+
+        starPath.reset()
+        val sOut = radius * 0.42f
+        val sIn = radius * 0.14f
+        for (i in 0..7) {
+            val rad = Math.toRadians((45 * i - 90).toDouble())
+            val rr = if (i % 2 == 0) sOut else sIn
+            val x = cx + (rr * cos(rad)).toFloat()
+            val y = cy + (rr * sin(rad)).toFloat()
+            if (i == 0) starPath.moveTo(x, y) else starPath.lineTo(x, y)
+        }
+        starPath.close()
+
+        val or = radius * 0.92f
+        val ir = radius * 0.60f
+        outerRect.set(cx - or, cy - or, cx + or, cy + or)
+        innerRect.set(cx - ir, cy - ir, cx + ir, cy + ir)
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val cell = width / 8f
-        val hood = when (themeIdx) { 1 -> "#00BFA5"; 2 -> "#FF4081"; else -> "#9C4DFF" }
-        val eyes = when (themeIdx) { 1 -> "#FFD740"; 2 -> "#00E5FF"; else -> "#00F5FF" }
-        val grid = arrayOf(
-            "00111100",
-            "01222210",
-            "01233210",
-            "01344310",
-            "01333310",
-            "01233210",
-            "00122100",
-            "01144110"
-        )
-        for (r in 0..7) {
-            for (c in 0..7) {
-                paint.color = when (grid[r][c]) {
-                    '1' -> Color.parseColor("#2A2A35")
-                    '2' -> Color.parseColor(hood)
-                    '3' -> Color.parseColor("#0D0D14")
-                    '4' -> Color.parseColor(eyes)
-                    else -> Color.BLACK
-                }
-                canvas.drawRect(c * cell, r * cell, (c + 1) * cell, (r + 1) * cell, paint)
-            }
-        }
+        if (radius <= 0f) return
+        canvas.drawCircle(cx, cy, radius, glowPaint)
+        canvas.drawPath(hexPath, shieldFillPaint)
+        canvas.drawPath(hexPath, shieldStrokePaint)
+
+        canvas.drawArc(outerRect, angle, 75f, false, outerArcPaint)
+        canvas.drawArc(outerRect, angle + 180f, 75f, false, outerArcPaint)
+        canvas.drawArc(innerRect, -angle * 1.4f, 110f, false, innerArcPaint)
+        canvas.drawArc(innerRect, -angle * 1.4f + 180f, 110f, false, innerArcPaint)
+
+        canvas.drawPath(starPath, corePaint)
+        canvas.drawCircle(cx, cy, radius * 0.08f, centerDotPaint)
     }
 }
