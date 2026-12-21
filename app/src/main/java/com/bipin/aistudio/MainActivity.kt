@@ -54,6 +54,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.BLACK
 
         prefs = getSharedPreferences("bipin_studio_v75", Context.MODE_PRIVATE)
+        if (prefs.getString("ai_model", "") == "gemini-2.5-pro") prefs.edit().putString("ai_model", "gemini-3.0-flash").apply()
         projRoot = File(filesDir, "projects").apply { mkdirs() }
         apkDir = File(filesDir, "apks").apply { mkdirs() }
         activeApp = prefs.getString("active_app", "") ?: ""
@@ -99,7 +100,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         infoCol.addView(TextView(this).apply {
-            text = "◈ BIPIN AI STUDIO\n  FLAGSHIP v8.0 PRO"
+            text = "◈ BIPIN AI STUDIO\n  FLAGSHIP v8.1 PRO"
             setTextColor(Color.parseColor("#D8A6FF"))
             textSize = 13f
             typeface = Typeface.MONOSPACE
@@ -212,7 +213,7 @@ class MainActivity : Activity() {
         root.addView(promptBar)
 
         setContentView(root)
-        log("◈ BIPIN AI STUDIO v8.0 PRO Ready (Zero-Lag + Cloud Engine).")
+        log("◈ BIPIN AI STUDIO v8.1 PRO Ready (Zero-Lag + Cloud Engine).")
         log("Tap logo to change neon theme | Tap [k] to connect Gemini & GitHub.")
         updateHeaderInfo()
     }
@@ -384,10 +385,10 @@ class MainActivity : Activity() {
         val ghTok = makeDialogInput("GitHub Token (ghp_...)").apply { setText(prefs.getString("gh_token", "")) }
         val ghUser = makeDialogInput("GitHub Username").apply { setText(prefs.getString("gh_user", "vipin854")) }
         val modelSpinner = Spinner(this).apply {
-            val models = arrayOf("gemini-2.5-flash", "gemini-2.5-pro")
+            val models = arrayOf("gemini-3.0-flash", "gemini-2.5-flash")
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, models)
             val saved = prefs.getString("ai_model", "gemini-2.5-flash")
-            setSelection(if (saved == "gemini-2.5-pro") 1 else 0)
+            setSelection(models.indexOf(saved).coerceAtLeast(0))
         }
         box.addView(gKey); box.addView(space(dp(8)))
         box.addView(ghTok); box.addView(space(dp(8)))
@@ -436,7 +437,15 @@ class MainActivity : Activity() {
                 if (mode != "REBUILD") {
                     if (code.isNotEmpty()) File(pDir, "MainActivity.kt.bak").writeText(code)
                     log("[1/4] AI ($model) real app code likh raha hai ($mode)...")
-                    code = callGeminiCode(gKey, model, appName, prompt, if (mode == "NEW") "" else code)
+                    val prevCode = code
+                    code = callGeminiCode(gKey, model, appName, prompt, if (mode == "NEW") "" else prevCode)
+                    if (!code.contains("class MainActivity") || code.length < 400) {
+                        log("[RETRY] Adhura code mila (${code.length} chars), full code mang raha hoon...")
+                        code = callGeminiCode(gKey, model, appName, "$prompt\nCRITICAL: Return FULL complete Kotlin file.", if (mode == "NEW") "" else prevCode)
+                    }
+                    if (!code.contains("class MainActivity") || code.length < 400) {
+                        throw RuntimeException("AI ne adhura code diya (${code.length} chars). Purana code safe hai!")
+                    }
                     codeFile.writeText(code)
                     log("[1/4] ✓ Real code ready (${code.length} chars)!")
 
@@ -476,10 +485,11 @@ class MainActivity : Activity() {
                 Thread.sleep(6000)
 
                 var ok = false
+                var lastRunId = 0L
                 for (i in 1..45) {
                     val runs = JSONObject(ghRequest("https://api.github.com/repos/$ghUser/$repo/actions/runs?per_page=1", ghToken, "GET", null)).optJSONArray("workflow_runs")
                     if (runs != null && runs.length() > 0) {
-                        val r = runs.getJSONObject(0)
+                        val r = runs.getJSONObject(0); lastRunId = r.optLong("id", 0L)
                         val st = r.optString("status")
                         val conc = r.optString("conclusion")
                         log("  > Build #$i:$st ${if (conc.isNotEmpty() && conc != "null") "($conc)" else ""}")
@@ -489,7 +499,8 @@ class MainActivity : Activity() {
                 }
 
                 if (!ok) {
-                    lastErrorLog = "Gradle compile failed for $appName ($pkg). Fix Kotlin syntax, missing imports, or Android SDK calls."
+                    lastErrorLog = if (lastRunId > 0L) fetchBuildError(ghUser, repo, lastRunId, ghToken) else "Gradle compile failed."
+                    log("[BUILD ERR]\n${lastErrorLog.take(360)}")
                     log("[FAIL] Build fail hua! [f] dabao — AI apne-aap repair karke build kar dega.")
                     isBusy = false
                     return@thread
@@ -548,6 +559,25 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun fetchBuildError(user: String, repo: String, runId: Long, token: String): String {
+        return try {
+            val base = "https" + "://api.github.com/repos/$user/$repo/actions"
+            val jobs = JSONObject(ghRequest("$base/runs/$runId/jobs", token, "GET", null)).optJSONArray("jobs")
+            if (jobs == null || jobs.length() == 0) return "Gradle build failed."
+            val jobId = jobs.getJSONObject(0).getLong("id")
+            val c1 = URL("$base/jobs/$jobId/logs").openConnection() as HttpURLConnection
+            c1.instanceFollowRedirects = false
+            c1.setRequestProperty("Authorization", "token $token")
+            c1.setRequestProperty("User-Agent", "BipinAIStudio")
+            val loc = c1.getHeaderField("Location")
+            val raw = if (c1.responseCode in 300..399 && !loc.isNullOrEmpty()) {
+                (URL(loc).openConnection() as HttpURLConnection).inputStream.bufferedReader().readText()
+            } else c1.inputStream.bufferedReader().readText()
+            val errs = raw.lines().filter { it.contains("e: file://") || it.contains("error:", true) || it.contains("Unresolved reference") }.takeLast(10)
+            if (errs.isEmpty()) "Gradle build failed. Fix all Kotlin syntax/imports." else errs.joinToString("\n")
+        } catch (_: Exception) { "Gradle build failed. Fix Kotlin syntax/imports." }
+    }
+
     private fun callGeminiCode(key: String, model: String, appName: String, prompt: String, existing: String): String {
         val pkg = "com.bipin.${appName.lowercase()}"
         val sys = """
@@ -557,7 +587,7 @@ class MainActivity : Activity() {
             - Class MUST be: class MainActivity : Activity()
             - Use ONLY standard Android SDK views and APIs (ZERO AndroidX, ZERO Material library, ZERO external dependencies).
             - Pure AMOLED black (#000000) flagship UI with crisp rounded cards, neon accents, real working logic, SharedPreferences persistence, and a subtle footer 'Crafted by Bipin Kumar'.
-            - Return ONLY raw compilable Kotlin code. No markdown fences, no explanations.
+            - Return the COMPLETE, FULL compilable Kotlin file from package to final brace. NEVER return snippets or short text. No markdown fences.
         """.trimIndent()
         val user = "App Name: $appName\nRequirements:$prompt" + if (existing.isNotEmpty()) "\n\nExisting Code to upgrade/fix:\n$existing" else ""
         return stripFences(callGeminiRaw(key, model, "$sys\n\n$user"))
